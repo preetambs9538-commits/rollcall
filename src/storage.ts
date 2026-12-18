@@ -56,7 +56,8 @@ function cleanSnapshot(input: Snapshot): Snapshot {
   const { source, checked, target, endpoint } = input;
   return {
     ...(input.planner ? { planner: cleanPlan(input.planner) } : {}),
-    ...(/^[a-f0-9]{64}$/.test(input.account ?? "") && source === "AUB"
+    ...(/^[a-f0-9]{64}$/.test(input.account ?? "") &&
+    (source === "AUB" || source === "College")
       ? { account: input.account }
       : {}),
     ...(input.schedule !== undefined
@@ -218,4 +219,67 @@ export function keepPlans(incoming: Model, local: Model): Model {
     dest.planner = prior.planner;
   }
   return next;
+}
+
+export function collegeRefresh(
+  previous: Model,
+  reports: unknown,
+  now = Date.now(),
+) {
+  if (!Array.isArray(reports) || !reports.length) throw Error();
+  const current = semester(previous.semester);
+  let next = previous;
+  const received = new Set<Semester>();
+  let replacing = false;
+  for (const report of reports) {
+    const term = semester(report.term);
+    if (received.has(term)) throw Error();
+    received.add(term);
+    const old = switchSemester(next, term);
+    const account = /^[a-f0-9]{64}$/.test(report.account ?? "")
+      ? report.account
+      : undefined;
+    const same =
+      !!account && old.source === "College" && account === old.account;
+    if (!same && (old.courses.length || old.schedule?.length)) replacing = true;
+    const courses = parseCourses(report.courses);
+    const match = (a: Course, b: Course) =>
+      a.code === b.code && a.slot === b.slot && a.name === b.name;
+    for (const row of courses) {
+      const prior = same ? old.courses.find((c) => match(c, row)) : undefined;
+      if (!row.history?.length && prior?.history?.length)
+        row.history = prior.history;
+      if (row.marks?.length) row.marksChecked = now;
+      else if (prior?.marks?.length) {
+        row.marks = prior.marks;
+        row.marksChecked = prior.marksChecked ?? old.checked;
+      }
+    }
+    if (same)
+      for (const prior of old.courses)
+        if (!courses.some((c) => match(c, prior))) courses.push(prior);
+    const schedule = parseSchedule(report.schedule);
+    next = {
+      semester: term,
+      others: old.others,
+      target: old.target,
+      planner: old.planner,
+      source: "College",
+      account,
+      checked: now,
+      endpoint: "",
+      courses,
+      schedule: schedule?.length ? schedule : same ? old.schedule : null,
+      scheduleChecked: schedule?.length
+        ? now
+        : same
+          ? old.scheduleChecked
+          : undefined,
+    };
+  }
+  return {
+    next: switchSemester(next, current),
+    replacing,
+    missing: semesters.filter((t) => !received.has(t)),
+  };
 }

@@ -59,7 +59,7 @@ test("Reject other origins, a wrong state and expired sign-in before network acc
     400,
   );
   const now = Date.now();
-  t.mock.method(Date, "now", () => now + 181000);
+  t.mock.method(Date, "now", () => now + 601000);
   assert.equal((await post(body, cookie)).statusCode, 400);
   assert.equal(network.mock.callCount(), 0);
 });
@@ -67,7 +67,12 @@ test("PKCE login returns normalized attendance without credentials", async (t) =
   Object.assign(process.env, env);
   const response = await post(start);
   const cookie = response.headers["Set-Cookie"];
-  assert.match(cookie, /HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=180/);
+  assert.match(cookie, /HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=600/);
+  Object.assign(process.env, {
+    COLLEGE_MARKS_URL: "https://campus.example/marks",
+    COLLEGE_HISTORY_URL: "https://campus.example/classes",
+    COLLEGE_TIMETABLE_URL: "https://campus.example/table",
+  });
   const query = new URL(response.data.url).searchParams;
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     assert.equal(opts.redirect, "error");
@@ -80,7 +85,18 @@ test("PKCE login returns normalized attendance without credentials", async (t) =
       );
       return Response.json({ access_token: "private" });
     }
-    assert.equal(url.searchParams.get("semester_type"), "WINTER");
+    if (url.pathname === "/marks")
+      return Response.json([
+        { code: "X", marks: [{ component: "Lab", score: 8, max: 10 }] },
+      ]);
+    if (url.pathname === "/classes")
+      return Response.json([
+        { code: "X", history: [{ date: "2026-09-25", status: "present" }] },
+      ]);
+    if (url.pathname === "/table")
+      return Response.json([
+        { code: "X", day: "Friday", time: "09:00", room: "A1" },
+      ]);
     assert.equal(opts.headers.Authorization, "Bearer private");
     return Response.json([
       { code: "X", name: "Y", a: 1, h: 2, secret: "private" },
@@ -92,6 +108,15 @@ test("PKCE login returns normalized attendance without credentials", async (t) =
   );
   assert.equal(result.statusCode, 200);
   assert.match(result.headers["Set-Cookie"], /Max-Age=0/);
-  assert.equal(result.data.courses[0].a, 1);
+  assert.deepEqual(
+    result.data.snapshots.map((s) => s.term),
+    ["FALL", "WINTER", "SUMMER"],
+  );
+  for (const snapshot of result.data.snapshots) {
+    assert.equal(snapshot.courses[0].a, 1);
+    assert.equal(snapshot.courses[0].marks[0].score, 8);
+    assert.equal(snapshot.courses[0].history[0].status, "present");
+    assert.equal(snapshot.schedule[0].room, "A1");
+  }
   assert.doesNotMatch(JSON.stringify(result.data), /private/);
 });

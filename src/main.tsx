@@ -7,7 +7,7 @@ import { newPlanner } from "./grades";
 import { GraduationCap } from "lucide-react";
 import { ScheduleHero, Timetable } from "./Timetable";
 import { today, fetchedAt } from "./schedule";
-import { parseCourses } from "./data";
+import { collegeRefresh } from "./storage";
 import { CalendarRange } from "lucide-react";
 import { Marks, MarksHero } from "./MarksView";
 import { useState, useEffect, type CSSProperties } from "react";
@@ -71,8 +71,10 @@ function App() {
   const [expiry, setExpiry] = useState(0);
   const { courses, target, source, checked } = model;
   const term = semester(model.semester);
+  const [syncNote, setSyncNote] = useState("");
   const [connecting, setConnecting] = useState(false);
   async function connect(code?: string, state?: string) {
+    setSyncNote("");
     setConnecting(true);
     setWarning("");
     try {
@@ -103,24 +105,24 @@ function App() {
       }
       if (data.term !== term || localStorage.getItem(key) !== saved)
         throw Error();
-      const courses = parseCourses(data.courses);
+      const { next, replacing, missing } = collegeRefresh(
+        model,
+        data.snapshots,
+      );
       if (
-        (model.courses.length || model.schedule?.length) &&
+        replacing &&
         !window.confirm(
-          "Replace the saved course records for this semester with the new attendance report? Previously saved marks, history and timetable for this semester will be removed.",
+          "We can’t verify that the saved records belong to this account. Replace records for the returned semesters? Your grade plans will stay on this device.",
         )
       )
         return;
-      save({
-        semester: term,
-        others: model.others,
-        target: model.target,
-        planner: model.planner,
-        endpoint: "",
-        checked: Date.now(),
-        source: "College",
-        courses,
-      });
+      save(next);
+      if (missing.length)
+        setSyncNote(
+          "No new report for " +
+            missing.map(termLabel).join(", ") +
+            ". Existing records there are unchanged.",
+        );
     } catch {
       setWarning(
         "College sign-in didn’t finish. Your saved records are unchanged.",
@@ -277,6 +279,11 @@ function App() {
         </button>
       </header>
       <OfflineStatus />
+      {syncNote && (
+        <p className="notice" role="status">
+          {syncNote}
+        </p>
+      )}
       {auto.issue && (
         <p className="notice" role="alert">
           {auto.issue}

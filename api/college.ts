@@ -1,7 +1,10 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseCourses } from "../src/data.ts";
-import { semester } from "../src/semesters.ts";
+import { parseSchedule, timetable } from "../src/schedule.ts";
+import { parseHistory } from "../src/data.ts";
+import { parseMarks } from "../src/marks.ts";
+import { semester, semesters } from "../src/semesters.ts";
 
 function secure(raw?: string) {
   const url = new URL(raw || "");
@@ -70,7 +73,7 @@ export default async function handler(
       };
       for (const [k, v] of Object.entries(params))
         c.authorize.searchParams.set(k, v);
-      res.setHeader("Set-Cookie", cookie + "=" + transaction + attrs + "180");
+      res.setHeader("Set-Cookie", cookie + "=" + transaction + attrs + "600");
       return send(200, { url: c.authorize.href });
     }
     const transaction =
@@ -84,7 +87,7 @@ export default async function handler(
     if (
       body.action !== "finish" ||
       !transaction ||
-      !(age >= 0 && age < 180000) ||
+      !(age >= 0 && age < 600000) ||
       body.state !== digest("state:" + transaction) ||
       typeof body.code !== "string" ||
       !body.code ||
@@ -110,20 +113,83 @@ export default async function handler(
       }),
     });
     if (!token.ok) throw Error();
-    const { access_token } = await token.json();
+    const { access_token, sub } = await token.json();
     if (typeof access_token !== "string" || !access_token) throw Error();
-    c.attendance.searchParams.set("semester_type", term);
-    c.attendance.searchParams.set("slot_year", "2026-27");
-    const result = await fetch(c.attendance, {
-      ...options,
-      headers: {
-        Authorization: "Bearer " + access_token,
-        Accept: "application/json",
-      },
-    });
-    if (!result.ok) throw Error();
-    const courses = parseCourses(await result.json());
-    return send(200, { term, courses });
+    const provider = c;
+    async function report(url: URL, selected: string) {
+      const path = new URL(url);
+      path.searchParams.set("semester_type", selected);
+      path.searchParams.set("slot_year", "2026-27");
+      const result = await fetch(path, {
+        ...options,
+        headers: {
+          Authorization: "Bearer " + access_token,
+          Accept: "application/json",
+        },
+      });
+      if (!result.ok) throw Error();
+      return result.json();
+    }
+    async function optional(raw: string | undefined, selected: string) {
+      if (!raw) return null;
+      try {
+        return await report(secure(raw), selected);
+      } catch {
+        return null;
+      }
+    }
+    const reports = await Promise.allSettled(
+      semesters.map(async (selected) => {
+        const [data, marks, history, table] = await Promise.all([
+          report(provider.attendance, selected),
+          optional(process.env.COLLEGE_MARKS_URL, selected),
+          optional(process.env.COLLEGE_HISTORY_URL, selected),
+          optional(process.env.COLLEGE_TIMETABLE_URL, selected),
+        ]);
+        const courses = parseCourses(data);
+        for (const course of courses) {
+          const rows = (value: any) => {
+            const list = value?.courses ?? value?.data ?? value;
+            if (!Array.isArray(list)) return;
+            return list.find(
+              (r) =>
+                String(r?.course_code ?? r?.code) === course.code &&
+                String(r?.slot_name ?? r?.slot ?? "") === (course.slot ?? ""),
+            );
+          };
+          const scores = parseMarks(rows(marks)?.marks);
+          const record = rows(history);
+          const classes = parseHistory(
+            record?.history ?? record?.attendance_records,
+          );
+          if (scores?.length) course.marks = scores;
+          if (classes?.length) course.history = classes;
+        }
+        function schedule(v: any) {
+          return (
+            parseSchedule(v?.schedule ?? v?.timetable ?? v) ?? timetable(v)
+          );
+        }
+        const lessons = schedule(table);
+        const scheduleData = lessons?.length
+          ? lessons
+          : (schedule(data?.schedule ?? data?.timetable) ?? timetable(data));
+        const uid = sub ?? data.student_id;
+        const account =
+          (typeof uid === "string" || typeof uid === "number") &&
+          String(uid).trim()
+            ? createHmac("sha256", provider.secret)
+                .update(JSON.stringify([provider.token.origin, uid]))
+                .digest("hex")
+            : undefined;
+        return { term: selected, courses, schedule: scheduleData, account };
+      }),
+    );
+    const snapshots = reports.flatMap((r) =>
+      r.status === "fulfilled" ? [r.value] : [],
+    );
+    if (!snapshots.length) throw Error();
+    return send(200, { term, snapshots });
   } catch {
     return send(502, { error: "sync_failed" });
   }
