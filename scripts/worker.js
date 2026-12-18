@@ -1,6 +1,6 @@
-const cacheName = "rollcall-shell-20b0e1860308abd9";
+const cacheName = "rollcall-shell-__VERSION__";
 const base = new URL(self.registration.scope).pathname;
-const files = ["/assets/index-DJgg7CDx.css","/assets/index-DNgqx4SC.js","/assets/manrope-cyrillic-wght-normal-DfGDO6bq.woff2","/assets/manrope-greek-wght-normal-DYTlBpHj.woff2","/assets/manrope-latin-ext-wght-normal-C-cYlMBm.woff2","/assets/manrope-latin-wght-normal-B6Sd7_ZV.woff2","/assets/manrope-vietnamese-wght-normal-CYN2vEce.woff2","/icon-180.png","/icon-192.png","/icon-512.png","/icon.svg","/index.html","/manifest.webmanifest","/rollcall-tab.zip"].map((path) => base + path.slice(1));
+const files = __ASSETS__.map((path) => base + path.slice(1));
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
