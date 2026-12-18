@@ -40,3 +40,9 @@ One sign-in requests Fall, Winter and Summer. Inline marks, class history and sc
 A secure HttpOnly cookie allows ten minutes to finish sign-in. After the callback, the function clears that cookie and uses the provider token for this refresh only. It never saves passwords or access tokens. The ten-minute limit does not apply to saved reports. Records are in local browser storage until replaced, cleared or evicted. Export backups before changing browsers or domains.
 
 A stable token response sub or report student_id enables a private account fingerprint for merging incomplete refreshes. Unavailable semesters stay unchanged. For a matching account, missing subject reports, marks, history and schedules are retained. A different or unverified account requires confirmation before replacement. Use separate browser profiles for different students on shared devices. Without a configured provider the function returns 503 and keeps saved records.
+
+### Mobile sign-in
+
+First visits show the college ID screen. Sign-in stays disabled until the provider is configured. Continue without signing in opens the dashboard. Saved records in any semester open the dashboard directly on later visits.
+
+The browser adds the ID as a login_hint query parameter on the provider authorization URL and requests prompt=login. The college controls whether it honors these parameters or asks for the ID again. The ID may appear in provider logs and browser history. Rollcall does not store it in the saved records. Passwords are entered only on the provider page. After authorization, Rollcall fetches reports and opens the dashboard.

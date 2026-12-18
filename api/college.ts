@@ -54,6 +54,7 @@ export default async function handler(
   const digest = (s: string) =>
     createHmac("sha256", c.secret).update(s).digest("base64url");
   try {
+    if (body.action === "status") return send(200, { ready: true });
     if (body.action === "start") {
       const term = semester(body.term);
       const nonce = randomBytes(32).toString("base64url");

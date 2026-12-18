@@ -1,3 +1,5 @@
+import { hasRecords, signInUrl } from "./signIn";
+import CollegeSignIn from "./CollegeSignIn";
 import { useAutoSync } from "./AutoSync";
 import { applyAuto } from "./autoData";
 import { semester, termLabel } from "./semesters";
@@ -73,7 +75,11 @@ function App() {
   const term = semester(model.semester);
   const [syncNote, setSyncNote] = useState("");
   const [connecting, setConnecting] = useState(false);
-  async function connect(code?: string, state?: string) {
+  const savedRecords = hasRecords(model);
+  const [signIn, setSignIn] = useState(
+    () => !savedRecords || new URLSearchParams(location.search).has("code"),
+  );
+  async function connect(code?: string, state?: string, collegeId?: string) {
     setSyncNote("");
     setConnecting(true);
     setWarning("");
@@ -98,9 +104,7 @@ function App() {
       if (!result.ok) throw Error();
       const data = await result.json();
       if (!code) {
-        const url = new URL(data.url);
-        if (url.protocol !== "https:") throw Error();
-        location.assign(url.href);
+        location.replace(signInUrl(data.url, collegeId));
         return;
       }
       if (data.term !== term || localStorage.getItem(key) !== saved)
@@ -117,6 +121,7 @@ function App() {
       )
         return;
       save(next);
+      setSignIn(false);
       if (missing.length)
         setSyncNote(
           "No new report for " +
@@ -221,6 +226,19 @@ function App() {
       document.removeEventListener("visibilitychange", update);
     };
   }, [expiry]);
+  if (signIn)
+    return (
+      <CollegeSignIn
+        saved={savedRecords}
+        busy={connecting}
+        warning={warning}
+        start={(id) => void connect(undefined, undefined, id)}
+        home={() => {
+          setSignIn(false);
+          setWarning("");
+        }}
+      />
+    );
   const list = courses.map((base, i) => {
     const c = sim[i] ?? base;
     return { ...c, i, ...stats(c, target) };
@@ -261,7 +279,10 @@ function App() {
         <button
           className="refresh ml-auto"
           disabled={connecting}
-          onClick={() => void connect()}
+          onClick={() => {
+            setWarning("");
+            setSignIn(true);
+          }}
         >
           <RefreshCw size={15} />
           {connecting

@@ -120,3 +120,32 @@ test("PKCE login returns normalized attendance without credentials", async (t) =
   }
   assert.doesNotMatch(JSON.stringify(result.data), /private/);
 });
+test("sign-in availability checks never create a login transaction or contact the college", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () => {
+    throw Error();
+  });
+  Object.assign(process.env, env, { COLLEGE_CLIENT_SECRET: "" });
+  assert.equal((await post({ action: "status" })).statusCode, 503);
+  Object.assign(process.env, env);
+  const response = await post({ action: "status" });
+  assert.deepEqual(response.data, { ready: true });
+  assert.equal(response.headers["Set-Cookie"], undefined);
+  assert.equal(network.mock.callCount(), 0);
+});
+
+import { hasRecords, signInUrl } from "../src/signIn.ts";
+import { initial } from "../src/storage.ts";
+test("first visit needs sign-in, saved semesters open home", () => {
+  assert.equal(hasRecords(initial), false);
+  const winter = { ...initial, courses: [{ code: "X", name: "Y", a: 1, h: 2 }] };
+  assert.equal(hasRecords(winter), true);
+  assert.equal(hasRecords({ ...initial, others: { WINTER: winter } }), true);
+});
+test("ID hints preserve OAuth state and require a secure redirect", () => {
+  const url = new URL(signInUrl(env.COLLEGE_AUTHORIZE_URL + "?state=nonce", " A&B "));
+  assert.equal(url.searchParams.get("login_hint"), "A&B");
+  assert.equal(url.searchParams.get("prompt"), "login");
+  assert.equal(url.searchParams.get("state"), "nonce");
+  assert.throws(() => signInUrl("http://auth.example", "id"));
+  assert.throws(() => signInUrl(env.COLLEGE_AUTHORIZE_URL, "  "));
+});
